@@ -9,7 +9,7 @@ import traceback
 import types
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, ParamSpec, Protocol, TypeVar
+from typing import Any, ParamSpec, Protocol, TypeVar, overload
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -268,6 +268,9 @@ def _rewrite(
     return functools.update_wrapper(new_func, func)
 
 
+@overload
+def steamroll_errors(errors_to_propagate: Callable[P, R], /) -> Callable[P, R]: ...
+@overload
 def steamroll_errors(
     errors_to_propagate: Iterable[type[BaseException]] = (),
     *,
@@ -276,7 +279,16 @@ def steamroll_errors(
     | logging.LoggerAdapter
     | SupportsWrite
     | None = None,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
+) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
+def steamroll_errors(
+    errors_to_propagate: Iterable[type[BaseException]] | Callable[P, R] = (),
+    *,
+    on_swallow: Callable[[SteamrolledErrorLog], object]
+    | logging.Logger
+    | logging.LoggerAdapter
+    | SupportsWrite
+    | None = None,
+) -> Callable[[Callable[P, R]], Callable[P, R]] | Callable[P, R]:
     """Decorator that runs every statement of the decorated function inside a try/except which
     swallows any `Exception` except:
 
@@ -290,7 +302,15 @@ def steamroll_errors(
     - a callable, called with the event;
     - a `logging.Logger` (or `LoggerAdapter`), logged at WARNING with the traceback attached;
     - a writable text stream (`sys.stderr`, an open file, `io.StringIO`, ...), one line per event;
-    - `None` (default): nothing is reported, and no reporting code is generated."""
+    - `None` (default): nothing is reported, and no reporting code is generated.
+
+    With all defaults the parentheses are optional: `@steamroll_errors` is the same as
+    `@steamroll_errors()`."""
+    if callable(errors_to_propagate):
+        # isinstance(errors_to_propagate, types.FunctionType):
+        # Used bare as `@steamroll_errors`: the decorated function arrived in place of the
+        # arguments. A def (including a method in a class body) is always a plain function here.
+        return _rewrite(errors_to_propagate, (), None)
     errors = tuple(errors_to_propagate)
     sink = None if on_swallow is None else _make_sink(on_swallow)
 

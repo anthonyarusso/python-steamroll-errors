@@ -6,7 +6,7 @@ def my_good_function(x: int) -> int:
     return x + 2
 
 
-@steamroll_errors()
+@steamroll_errors
 def my_bad_function() -> None:
     print(3 + 3)
     print(int("nope"))
