@@ -16,7 +16,7 @@ R = TypeVar("R")
 
 
 @dataclass(frozen=True, slots=True)
-class SwallowedErrorLog:
+class SteamrolledErrorLog:
     """One error swallowed by a `@steamroll_errors` function."""
 
     exception: Exception
@@ -39,10 +39,6 @@ class SwallowedErrorLog:
 class SupportsWrite(Protocol):
     def write(self, s: str, /) -> object: ...
 
-
-type SwallowSink = (
-    Callable[[SwallowedErrorLog], object] | logging.Logger | logging.LoggerAdapter | SupportsWrite
-)
 
 # Names the rewritten function uses to reach the decorator's helpers. They are supplied as closure
 # cells, so they never touch (or get shadowed by) the decorated function's module globals.
@@ -75,7 +71,12 @@ def _as_instance(exc: object) -> object:
     return exc
 
 
-def _make_sink(on_swallow: SwallowSink) -> Callable[[SwallowedErrorLog], object]:
+def _make_sink(
+    on_swallow: Callable[[SteamrolledErrorLog], object]
+    | logging.Logger
+    | logging.LoggerAdapter
+    | SupportsWrite,
+) -> Callable[[SteamrolledErrorLog], object]:
     """Turns any accepted `on_swallow` value into a plain `event -> None` callable."""
     if isinstance(on_swallow, (logging.Logger, logging.LoggerAdapter)):
         logger = on_swallow
@@ -86,7 +87,7 @@ def _make_sink(on_swallow: SwallowSink) -> Callable[[SwallowedErrorLog], object]
     if callable(write):
         flush = getattr(on_swallow, "flush", None)
 
-        def to_stream(event: SwallowedErrorLog) -> None:
+        def to_stream(event: SteamrolledErrorLog) -> None:
             write(f"{event}\n")
             if callable(flush):
                 flush()
@@ -99,11 +100,11 @@ def _make_sink(on_swallow: SwallowSink) -> Callable[[SwallowedErrorLog], object]
 
 
 def _make_reporter(
-    sink: Callable[[SwallowedErrorLog], object], function: str, filename: str
+    sink: Callable[[SteamrolledErrorLog], object], function: str, filename: str
 ) -> Callable[[Exception, int], None]:
     def report(exc: Exception, lineno: int) -> None:
         try:
-            sink(SwallowedErrorLog(exc, function, filename, lineno))
+            sink(SteamrolledErrorLog(exc, function, filename, lineno))
         except Exception as sink_error:
             # The sink failing must not change the decorated function's control flow: escaping here
             # would make the enclosing wrappers swallow (and report) it again. Report it the way
@@ -203,7 +204,7 @@ def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
 def _rewrite(
     func: Callable[P, R],
     errors_to_propagate: tuple[type[BaseException], ...],
-    sink: Callable[[SwallowedErrorLog], object] | None,
+    sink: Callable[[SteamrolledErrorLog], object] | None,
 ) -> Callable[P, R]:
     """Parses `func` once, wraps each of its statements in a try/except, and compiles the result
     into a new function that shares `func`'s globals, closure cells, and defaults."""
@@ -270,7 +271,11 @@ def _rewrite(
 def steamroll_errors(
     errors_to_propagate: Iterable[type[BaseException]] = (),
     *,
-    on_swallow: SwallowSink | None = None,
+    on_swallow: Callable[[SteamrolledErrorLog], object]
+    | logging.Logger
+    | logging.LoggerAdapter
+    | SupportsWrite
+    | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Decorator that runs every statement of the decorated function inside a try/except which
     swallows any `Exception` except:
@@ -280,7 +285,7 @@ def steamroll_errors(
 
     Only the decorated function's own statements are rewritten; functions it calls are not.
 
-    `on_swallow` receives a `SwallowedErrorLog` for every swallowed error. It may be:
+    `on_swallow` receives a `SteamrolledErrorLog` for every swallowed error. It may be:
 
     - a callable, called with the event;
     - a `logging.Logger` (or `LoggerAdapter`), logged at WARNING with the traceback attached;
