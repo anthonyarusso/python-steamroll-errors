@@ -1,10 +1,10 @@
 [project]
 name = "steamroll-errors"
 version = "0.1.0"
-description = "Add your description here"
+description = "A Python decorator which empowers functions to 'power through' unhandled errors."
 readme = "README.md"
 authors = [
-    { email = "Anthony A. Russo" }
+    { name = "Anthony A. Russo", email = "anthony@therussoblock.com"}
 ]
 requires-python = ">=3.15"
 dependencies = []

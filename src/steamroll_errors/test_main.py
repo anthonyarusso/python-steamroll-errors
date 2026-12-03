@@ -55,6 +55,10 @@ class SuperDuperClass:
         uu = 15 / 0
         self.x = 0
 
+    @steamroll_errors
+    def my_super_method(self, a: int) -> int:
+        return self.x + a
+
 
 @steamroll_errors()
 def my_good_function(x: int) -> int:
@@ -142,6 +146,7 @@ if __name__ == "__main__":
     print(super_duper.super_x)
     super_duper.super_x = 15
     print(super_duper.super_x)
+    print(super_duper.my_super_method(777))
 
     del super_duper.super_x
 

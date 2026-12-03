@@ -42,15 +42,9 @@ class SupportsWrite(Protocol):
 # cells, so they never touch (or get shadowed by) the decorated function's module globals.
 _PROPAGATE_NAME = "__steamroll_propagate__"  # tuple of exception types to always re-raise
 _SWALLOW_NAME = "__steamroll_swallow__"  # Exception
-_AS_INSTANCE_NAME = "__steamroll_as_instance__"  # turns `raise SomeError` into an instance
-_CURRENT_NAME = "__steamroll_current__"  # sys.exception, for a bare `raise`
 _REPORT_NAME = "__steamroll_report__"  # report(exc, lineno); only present when logger is set
 _FACTORY_NAME = "__steamroll_factory__"
 _TARGET_NAME = "__steamroll_target__"
-# A local variable of the rewritten function holding the exception its own `raise` statement is
-# raising. Being a local, it is per call, so recursion and other decorated functions can't affect
-# it.
-_RAISING_NAME = "__steamroll_raising__"
 # The name the swallowing handler binds the caught exception to.
 _CAUGHT_NAME = "__steamroll_caught__"
 
@@ -59,14 +53,8 @@ _CAUGHT_NAME = "__steamroll_caught__"
 _NEW_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 # Scope declarations, not executable code, so they are never wrapped.
 _DECLARATIONS = (ast.Global, ast.Nonlocal)
-
-
-def _as_instance(exc: object) -> object:
-    """Mirrors what `raise` does with its operand: an exception class is instantiated, and anything
-    else (normally an exception instance) is returned unchanged."""
-    if isinstance(exc, type) and issubclass(exc, Exception):
-        return exc()
-    return exc
+# The caller's own try/except and try/except* statements: wrapped as a whole, never recursed into.
+_USER_TRY = (ast.Try, ast.TryStar)
 
 
 def _make_sink(
@@ -77,7 +65,6 @@ def _make_sink(
 ) -> Callable[[SteamrolledErrorLog], object]:
     """Turns any accepted `logger` value into a plain `event -> None` callable."""
     if isinstance(logger, (logging.Logger, logging.LoggerAdapter)):
-        logger = logger
         return lambda event: logger.warning("%s", event, exc_info=event.exception)
     if callable(logger):
         return logger
@@ -117,25 +104,6 @@ def _name(id: str, ctx: ast.expr_context | None = None) -> ast.Name:
     return ast.Name(id, ctx or ast.Load())
 
 
-def _rewrite_raise(stmt: ast.Raise) -> list[ast.stmt]:
-    """Records the exception a `raise` statement is about to raise in the `__steamroll_raising__`
-    local, so the enclosing try/except wrappers recognise it and let it through:
-
-        raise X from Y   ->   __steamroll_raising__ = __steamroll_as_instance__(X)
-                              raise __steamroll_raising__ from Y
-        raise            ->   __steamroll_raising__ = __steamroll_current__()
-                              raise
-    """
-    if stmt.exc is None:
-        value: ast.expr = ast.Call(_name(_CURRENT_NAME), [], [])
-        new_raise = stmt
-    else:
-        value = ast.Call(_name(_AS_INSTANCE_NAME), [stmt.exc], [])
-        new_raise = ast.Raise(exc=_name(_RAISING_NAME), cause=stmt.cause)
-    record = ast.Assign(targets=[_name(_RAISING_NAME, ast.Store())], value=value)
-    return [ast.copy_location(record, stmt), ast.copy_location(new_raise, stmt)]
-
-
 def _wrap_in_try(body: list[ast.stmt], location: ast.stmt, report: bool) -> ast.Try:
     """Builds:
 
@@ -144,21 +112,16 @@ def _wrap_in_try(body: list[ast.stmt], location: ast.stmt, report: bool) -> ast.
     except __steamroll_propagate__:
         raise
     except __steamroll_swallow__ as __steamroll_caught__:
-        if __steamroll_caught__ is __steamroll_raising__:
-            raise
-        __steamroll_report__(__steamroll_caught__, <lineno>)   # only when `report`
+        __steamroll_report__(__steamroll_caught__, <lineno>)   # `pass` when not `report`
     """
-    reraise_explicit = ast.If(
-        test=ast.Compare(_name(_CAUGHT_NAME), [ast.Is()], [_name(_RAISING_NAME)]),
-        body=[ast.Raise()],
-        orelse=[],
-    )
-    swallow_body: list[ast.stmt] = [reraise_explicit]
+    swallow_body: list[ast.stmt]
     if report:
         call = ast.Call(
             _name(_REPORT_NAME), [_name(_CAUGHT_NAME), ast.Constant(location.lineno)], []
         )
-        swallow_body.append(ast.Expr(call))
+        swallow_body = [ast.Expr(call)]
+    else:
+        swallow_body = [ast.Pass()]
     try_node = ast.Try(
         body=body,
         handlers=[
@@ -173,7 +136,8 @@ def _wrap_in_try(body: list[ast.stmt], location: ast.stmt, report: bool) -> ast.
 
 def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
     """Wraps every statement in `stmts` in a try/except, recursing into nested blocks (`if`, `for`,
-    `while`, `with`, `try`, `match`, ...) so that each inner statement is wrapped too.
+    `while`, `with`, `match`, ...) so that each inner statement is wrapped too. The caller's own
+    `try` statements are the exception: they are wrapped as a whole and their insides left as-is.
 
     Only statements written in the decorated function's own body are touched. Calls to other
     functions are expressions inside these statements: the called function's code is never
@@ -183,8 +147,11 @@ def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
         if isinstance(stmt, _DECLARATIONS):
             wrapped.append(stmt)
             continue
-        if isinstance(stmt, ast.Raise):
-            wrapped.append(_wrap_in_try(_rewrite_raise(stmt), stmt, report))
+        if isinstance(stmt, _USER_TRY):
+            # The caller's own try statement is left exactly as written so its except/finally
+            # handling runs normally. It is wrapped as a single unit: only an error that escapes it
+            # (no matching except, or a raise inside it) is steamrolled.
+            wrapped.append(_wrap_in_try([stmt], stmt, report))
             continue
         if not isinstance(stmt, _NEW_SCOPE):
             for field in ("body", "orelse", "finalbody"):
@@ -230,18 +197,12 @@ def _rewrite(
     # factory local, which would turn a self-reference (e.g. recursion) into a closure variable
     # instead of the module global it really is. The real name is restored on the code object.
     func_node.name = _TARGET_NAME
-    init_raising = ast.Assign(targets=[_name(_RAISING_NAME, ast.Store())], value=ast.Constant(None))
-    func_node.body = [
-        ast.copy_location(init_raising, func_node.body[0]),
-        *_wrap_statements(func_node.body, report=sink is not None),
-    ]
+    func_node.body = _wrap_statements(func_node.body, report=sink is not None)
 
     filename = inspect.getsourcefile(func) or code.co_filename
     helpers: dict[str, Any] = {
         _PROPAGATE_NAME: errors_to_propagate,
         _SWALLOW_NAME: Exception,
-        _AS_INSTANCE_NAME: _as_instance,
-        _CURRENT_NAME: sys.exception,
     }
     if sink is not None:
         helpers[_REPORT_NAME] = _make_reporter(sink, func.__qualname__, filename)
@@ -297,10 +258,8 @@ def steamroll_errors(
     | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]] | Callable[P, R]:
     """Decorator that runs every statement of the decorated function inside a try/except which
-    steamrolls any `Exception` except:
-
-    - those listed in `errors_to_propagate`, and
-    - those raised by a `raise` statement written in the decorated function's own body.
+    steamrolls any `Exception` except those listed in `errors_to_propagate`. This includes
+    exceptions raised by `raise` statements written in the decorated function's own body.
 
     Only the decorated function's own statements are rewritten; functions it calls are not.
 
@@ -313,7 +272,20 @@ def steamroll_errors(
 
     Do not place this decorator around other decorators on the same function.
     `@steamroll_errors` should appear directly before your `def` statement."""
-    if callable(errors_to_propagate):
+    if isinstance(errors_to_propagate, type):
+        if issubclass(errors_to_propagate, BaseException):
+            name = errors_to_propagate.__name__
+            raise TypeError(
+                f"steamroll_errors expects an iterable of exception types, but the exception class "
+                f"{name} was passed on its own.\n\nTIP: Use @steamroll_errors([{name}]) instead."
+            )
+        else:
+            raise TypeError(
+                f"steamroll_errors expects an iterable of exception types, but was provided "
+                f"{errors_to_propagate} directly."
+            )
+    if callable(errors_to_propagate) or isinstance(errors_to_propagate, types.FunctionType):
+        # Used bare as `@steamroll_errors`: the decorated function arrived in place of the arguments
         return _rewrite(errors_to_propagate, (), None)
     errors = tuple(errors_to_propagate)
     sink = None if logger is None else _make_sink(logger)
