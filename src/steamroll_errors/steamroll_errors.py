@@ -64,7 +64,7 @@ _DECLARATIONS = (ast.Global, ast.Nonlocal)
 def _as_instance(exc: object) -> object:
     """Mirrors what `raise` does with its operand: an exception class is instantiated, and anything
     else (normally an exception instance) is returned unchanged."""
-    if isinstance(exc, type) and issubclass(exc, BaseException):
+    if isinstance(exc, type) and issubclass(exc, Exception):
         return exc()
     return exc
 
@@ -201,7 +201,7 @@ def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
 
 def _rewrite(
     func: Callable[P, R],
-    errors_to_propagate: tuple[type[BaseException], ...],
+    errors_to_propagate: tuple[type[Exception], ...],
     sink: Callable[[SteamrolledErrorLog], object] | None,
 ) -> Callable[P, R]:
     """Parses `func` once, wraps each of its statements in a try/except, and compiles the result
@@ -279,7 +279,7 @@ def _rewrite(
 def steamroll_errors(errors_to_propagate: Callable[P, R], /) -> Callable[P, R]: ...
 @overload
 def steamroll_errors(
-    errors_to_propagate: Iterable[type[BaseException]] = (),
+    errors_to_propagate: Iterable[type[Exception]] = (),
     *,
     logger: Callable[[SteamrolledErrorLog], object]
     | logging.Logger
@@ -288,7 +288,7 @@ def steamroll_errors(
     | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
 def steamroll_errors(
-    errors_to_propagate: Iterable[type[BaseException]] | Callable[P, R] = (),
+    errors_to_propagate: Iterable[type[Exception]] | Callable[P, R] = (),
     *,
     logger: Callable[[SteamrolledErrorLog], object]
     | logging.Logger
