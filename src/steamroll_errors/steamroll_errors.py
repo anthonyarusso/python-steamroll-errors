@@ -105,7 +105,7 @@ def _make_reporter(
             sink(SteamrolledErrorLog(exc, function, filename, lineno))
         except Exception as sink_error:
             # The sink failing must not change the decorated function's control flow: escaping here
-            # would make the enclosing wrappers swallow (and report) it again. Report it the way
+            # would make the enclosing wrappers steamroll (and report) it again. Report it the way
             # Python reports other errors it can't raise, e.g. those from __del__.
             print(f"Exception ignored in on_steamroll sink for {function}:", file=sys.stderr)
             traceback.print_exception(sink_error, file=sys.stderr)

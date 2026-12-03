@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from steamroll_errors import steamroll_errors
 
 
@@ -59,6 +62,22 @@ def my_undecorated_function(x: int) -> int:
     return x + 2
 
 
+@steamroll_errors
+async def my_async_function(zzz: float) -> None:
+    print("Starting an asyncio.sleep()...")
+    f = 111 / 0
+    await asyncio.sleep(zzz)
+    print("Finished sleeping! Wakey wakey!")
+
+
+async def async_main() -> None:
+    start = time.perf_counter()
+    await asyncio.gather(my_async_function(3.14), my_async_function(2.77))
+    end = time.perf_counter()
+
+    print(f"It took {end - start:.3f} seconds for both async sleeps to complete!")
+
+
 if __name__ == "__main__":
     print("Testing the `steamroll_errors` decorator...")
     my_bad_function()
@@ -92,3 +111,5 @@ if __name__ == "__main__":
             x: int
     except TypeError as e:
         print(f"Successfully caught error from trying to decorate a statement other than def: {e}")
+
+    asyncio.run(async_main())
