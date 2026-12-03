@@ -30,7 +30,7 @@ class SteamrolledErrorLog:
     def __str__(self) -> str:
         return (
             f"{self.filename}:{self.lineno} in {self.function}: "
-            f"swallowed {self.exception!r}  |  {self.line}"
+            f"steamrolled {self.exception!r}  |  {self.line}"
         )
 
 
@@ -44,7 +44,7 @@ _PROPAGATE_NAME = "__steamroll_propagate__"  # tuple of exception types to alway
 _SWALLOW_NAME = "__steamroll_swallow__"  # Exception
 _AS_INSTANCE_NAME = "__steamroll_as_instance__"  # turns `raise SomeError` into an instance
 _CURRENT_NAME = "__steamroll_current__"  # sys.exception, for a bare `raise`
-_REPORT_NAME = "__steamroll_report__"  # report(exc, lineno); only present when on_steamroll is set
+_REPORT_NAME = "__steamroll_report__"  # report(exc, lineno); only present when logger is set
 _FACTORY_NAME = "__steamroll_factory__"
 _TARGET_NAME = "__steamroll_target__"
 # A local variable of the rewritten function holding the exception its own `raise` statement is
@@ -70,20 +70,20 @@ def _as_instance(exc: object) -> object:
 
 
 def _make_sink(
-    on_steamroll: Callable[[SteamrolledErrorLog], object]
+    logger: Callable[[SteamrolledErrorLog], object]
     | logging.Logger
     | logging.LoggerAdapter
     | SupportsWrite,
 ) -> Callable[[SteamrolledErrorLog], object]:
-    """Turns any accepted `on_steamroll` value into a plain `event -> None` callable."""
-    if isinstance(on_steamroll, (logging.Logger, logging.LoggerAdapter)):
-        logger = on_steamroll
+    """Turns any accepted `logger` value into a plain `event -> None` callable."""
+    if isinstance(logger, (logging.Logger, logging.LoggerAdapter)):
+        logger = logger
         return lambda event: logger.warning("%s", event, exc_info=event.exception)
-    if callable(on_steamroll):
-        return on_steamroll
-    write = getattr(on_steamroll, "write", None)
+    if callable(logger):
+        return logger
+    write = getattr(logger, "write", None)
     if callable(write):
-        flush = getattr(on_steamroll, "flush", None)
+        flush = getattr(logger, "flush", None)
 
         def to_stream(event: SteamrolledErrorLog) -> None:
             write(f"{event}\n")
@@ -92,8 +92,8 @@ def _make_sink(
 
         return to_stream
     raise TypeError(
-        "on_steamroll must be a callable, a logging.Logger, or a writable text stream, "
-        f"not {type(on_steamroll).__name__}"
+        "logger must be a callable, a logging.Logger, or a writable text stream, "
+        f"not {type(logger).__name__}"
     )
 
 
@@ -107,7 +107,7 @@ def _make_reporter(
             # The sink failing must not change the decorated function's control flow: escaping here
             # would make the enclosing wrappers steamroll (and report) it again. Report it the way
             # Python reports other errors it can't raise, e.g. those from __del__.
-            print(f"Exception ignored in on_steamroll sink for {function}:", file=sys.stderr)
+            print(f"Exception ignored in logger sink for {function}:", file=sys.stderr)
             traceback.print_exception(sink_error, file=sys.stderr)
 
     return report
@@ -281,7 +281,7 @@ def steamroll_errors(errors_to_propagate: Callable[P, R], /) -> Callable[P, R]: 
 def steamroll_errors(
     errors_to_propagate: Iterable[type[BaseException]] = (),
     *,
-    on_steamroll: Callable[[SteamrolledErrorLog], object]
+    logger: Callable[[SteamrolledErrorLog], object]
     | logging.Logger
     | logging.LoggerAdapter
     | SupportsWrite
@@ -290,7 +290,7 @@ def steamroll_errors(
 def steamroll_errors(
     errors_to_propagate: Iterable[type[BaseException]] | Callable[P, R] = (),
     *,
-    on_steamroll: Callable[[SteamrolledErrorLog], object]
+    logger: Callable[[SteamrolledErrorLog], object]
     | logging.Logger
     | logging.LoggerAdapter
     | SupportsWrite
@@ -304,7 +304,7 @@ def steamroll_errors(
 
     Only the decorated function's own statements are rewritten; functions it calls are not.
 
-    `on_steamroll` receives a `SteamrolledErrorLog` for every steamrolled error. It may be:
+    `logger` receives a `SteamrolledErrorLog` for every steamrolled error. It may be:
 
     - a callable, called with the `SteamrolledErrorLog` as its sole input;
     - a `logging.Logger` (or `LoggerAdapter`), logged at WARNING with the traceback attached;
@@ -316,7 +316,7 @@ def steamroll_errors(
     if callable(errors_to_propagate):
         return _rewrite(errors_to_propagate, (), None)
     errors = tuple(errors_to_propagate)
-    sink = None if on_steamroll is None else _make_sink(on_steamroll)
+    sink = None if logger is None else _make_sink(logger)
 
     def steamroll_errors_middle(func: Callable[P, R]) -> Callable[P, R]:
         return _rewrite(func, errors, sink)

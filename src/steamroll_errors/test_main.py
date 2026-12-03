@@ -1,7 +1,28 @@
 import asyncio
+import logging
 import time
 
-from steamroll_errors import steamroll_errors
+from steamroll_errors import SteamrolledErrorLog, steamroll_errors
+
+
+def callback_logger(log: SteamrolledErrorLog) -> None:
+    with open("./steamrolled_errors_callback.log", "+a", encoding="utf-8") as file:
+        file.write(
+            f"file: {log.filename} line: {log.line} "
+            f"in function: {log.function} -- steamrolled {log.exception}\n"
+        )
+        file.flush()
+
+
+_std_lib_logger = logging.Logger("std_error_logger")
+_log_file_handler = logging.FileHandler("std_lib_logger.log", mode="+a", encoding="utf-8")
+# _std_log_formatter = logging.Formatter("%()")
+_std_lib_logger.addHandler(_log_file_handler)
+_std_lib_logger.propagate = False
+
+ERROR_LOG = open("./steamrolled_errors.log", "+a")
+ERROR_CALLBACK = callback_logger
+ERROR_STD_LOGGER = _std_lib_logger
 
 
 class SuperDuperClass:
@@ -62,6 +83,40 @@ def my_undecorated_function(x: int) -> int:
     return x + 2
 
 
+@steamroll_errors([ValueError])
+def my_bypassed_function() -> None:
+    x = 11 / 0
+    y = 3 + 3
+    int("hello")
+
+
+@steamroll_errors(logger=ERROR_LOG)
+def my_logged_function() -> str:
+    h = 9 / 0
+    x = int("hello")
+    y = 3.13 * 2
+    f = open("./fake_file.txt", "r")
+    return "logged using SupportsWrite / TextIOWrapper"
+
+
+@steamroll_errors(logger=ERROR_CALLBACK)
+def my_callback_logged_function() -> str:
+    h = 13 / 0
+    x = int("bye")
+    y = 6.7 * 2
+    f = open("./fake_file2.txt", "r")
+    return "log callback invoked"
+
+
+@steamroll_errors(logger=ERROR_STD_LOGGER)
+def my_std_lib_logged_function() -> str:
+    h = 313 / 0
+    x = int("au revoir")
+    y = 3.08 * 19
+    f = open("./fake_file3.txt", "r")
+    return "logged using logging.Logger"
+
+
 @steamroll_errors
 async def my_async_function(zzz: float) -> None:
     print("Starting an asyncio.sleep()...")
@@ -111,5 +166,15 @@ if __name__ == "__main__":
             x: int
     except TypeError as e:
         print(f"Successfully caught error from trying to decorate a statement other than def: {e}")
+
+    try:
+        print(my_bypassed_function())
+    except ValueError:
+        print(f"Successfully caught ValueError from 'my_bypassed_function'!")
+
+    # Check that the different logger options all work.
+    print(my_logged_function())
+    print(my_callback_logged_function())
+    print(my_std_lib_logged_function())
 
     asyncio.run(async_main())
