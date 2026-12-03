@@ -59,6 +59,19 @@ if __name__ = "__main__":
     bad_function(100, 2.77)
 ```
 
+### Additional Notes
+The decorator recurses into nested blocks like `if-elif-else`, `for`, `while`, `with`, etc. and 
+re-writes each line within those blocks to also steamroll errors *EXCEPT* for `try-except-finally`
+blocks which are treated as a single unit. In the case of `try-except-finally` blocks the error
+is only steamrolled if it escapes due to no except cases matching or an explicit re-raise of the
+exception within the `except-finally` logic.
+
+The decorator does *NOT* recurse into any scope besides the original decorated function meaning
+that caling another function from your decorated function does not affect the internals of that
+function (it only steamrolls errors which manage to escape that specific call) and it does not alter
+any `def`, `async def`, or `class` statements which appear *inside* the decorated function such as
+local helper functions.
+
 ## Attribution
 Author:
 Anthony A. Russo, anthony@therussoblock.com, [anthonyarusso on GitHub](https://github.com/anthonyarusso)
