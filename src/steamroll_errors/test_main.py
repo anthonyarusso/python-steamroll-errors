@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 import time
 
@@ -135,6 +136,35 @@ def my_internal_try_except() -> str:
         suffix = " -- finally block still works!"
 
     return "my_internal_try_except" + suffix
+
+
+try:
+
+    @steamroll_errors
+    @steamroll_errors
+    def my_double_decorated_function() -> str:
+        x = 1 / 0
+        y = 3 + 3
+        return "double decorated function"
+except TypeError as e:
+    print(
+        "Successfully caught the TypeError raised when decorating a function more than "
+        "once with @steamroll_errors."
+    )
+
+try:
+
+    @steamroll_errors
+    @functools.lru_cache
+    def my_lru_cached_function() -> str:
+        x = 1 / 0
+        y = 3 + 3
+        return "my lru cached function"
+except TypeError as e:
+    print(
+        "Successfully caught the TypeError raised when decorating a function which had another "
+        "decorator appearing between @steamroll_errors and the function's def statement!"
+    )
 
 
 @steamroll_errors

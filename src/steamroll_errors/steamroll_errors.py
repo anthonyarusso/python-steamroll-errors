@@ -186,6 +186,13 @@ def _rewrite(
             "(directly before your 'def' statement)."
         )
     code = func.__code__
+    if _PROPAGATE_NAME in code.co_freevars:
+        # Every function this decorator rewrites gets its helpers as closure variables, so their
+        # presence means `func` was already rewritten by @steamroll_errors.
+        raise TypeError(
+            f"steamroll_errors was applied more than once to {func.__qualname__!r}. "
+            "Decorate each function with @steamroll_errors only once."
+        )
     source = textwrap.dedent(inspect.getsource(func))
     tree = ast.parse(source)
     # Keep line numbers pointing at the original file so tracebacks stay meaningful.
