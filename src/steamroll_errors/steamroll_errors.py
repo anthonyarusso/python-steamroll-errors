@@ -285,7 +285,7 @@ def steamroll_errors(
     Do not place this decorator around other decorators on the same function.
     `@steamroll_errors` should appear directly before your `def` statement."""
     if isinstance(errors_to_propagate, type):
-        if issubclass(errors_to_propagate, BaseException):
+        if issubclass(errors_to_propagate, Exception):
             name = errors_to_propagate.__name__
             raise TypeError(
                 f"steamroll_errors expects an iterable of exception types, but the exception class "
