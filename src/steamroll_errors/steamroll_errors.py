@@ -137,7 +137,8 @@ def _wrap_in_try(body: list[ast.stmt], location: ast.stmt, report: bool) -> ast.
 def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
     """Wraps every statement in `stmts` in a try/except, recursing into nested blocks (`if`, `for`,
     `while`, `with`, `match`, ...) so that each inner statement is wrapped too. The caller's own
-    `try` statements are the exception: they are wrapped as a whole and their insides left as-is.
+    `try` statements are the exception: they are wrapped as a whole, and their `try` body and
+    `except` handlers are left as-is (their `else` and `finally` lines are still wrapped).
 
     Only statements written in the decorated function's own body are touched. Calls to other
     functions are expressions inside these statements: the called function's code is never
@@ -148,9 +149,13 @@ def _wrap_statements(stmts: list[ast.stmt], report: bool) -> list[ast.stmt]:
             wrapped.append(stmt)
             continue
         if isinstance(stmt, _USER_TRY):
-            # The caller's own try statement is left exactly as written so its except/finally
-            # handling runs normally. It is wrapped as a single unit: only an error that escapes it
-            # (no matching except, or a raise inside it) is steamrolled.
+            # The caller's own try body and except handlers are left exactly as written so their
+            # error handling runs normally. Its `else` and `finally` blocks are not protected by
+            # those handlers, so their lines are wrapped individually like any other block. The
+            # statement is then wrapped as a single unit: an error that escapes it (no matching
+            # except, or a raise inside a handler) is steamrolled at the `try` line.
+            stmt.orelse = _wrap_statements(stmt.orelse, report)
+            stmt.finalbody = _wrap_statements(stmt.finalbody, report)
             wrapped.append(_wrap_in_try([stmt], stmt, report))
             continue
         if not isinstance(stmt, _NEW_SCOPE):

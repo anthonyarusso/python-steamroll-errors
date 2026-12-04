@@ -122,6 +122,22 @@ def my_std_lib_logged_function() -> str:
 
 
 @steamroll_errors
+def my_internal_try_except() -> str:
+    x = 1 / 0
+    y = 3 + 3
+    suffix = ""
+    try:
+        f = open("./fake_file4.txt", "r")
+    except FileNotFoundError as e:
+        print("ignore this error: ", e)
+    finally:
+        z = int("finally, a whopper!")
+        suffix = " -- finally block still works!"
+
+    return "my_internal_try_except" + suffix
+
+
+@steamroll_errors
 async def my_async_function(zzz: float) -> None:
     print("Starting an asyncio.sleep()...")
     f = 111 / 0
@@ -181,5 +197,6 @@ if __name__ == "__main__":
     print(my_logged_function())
     print(my_callback_logged_function())
     print(my_std_lib_logged_function())
+    print(my_internal_try_except())
 
     asyncio.run(async_main())

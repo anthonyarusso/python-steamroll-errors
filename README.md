@@ -2,6 +2,10 @@
 A Python decorator which "steamrolls" any unhandled errors and forces the decorated function to
 continue execution while ignoring / logging the lines which raised errors.
 
+## Read the Blog Post
+Read my blog post discussing this library at
+[The Russo Block](https://therussoblock.com/projects/python-steamroll-errors)! 😊
+
 ## Usage
 Developed for Python 3.15. Not tested against other versions of Python.
 
@@ -61,10 +65,11 @@ if __name__ = "__main__":
 
 ### Additional Notes
 The decorator recurses into nested blocks like `if-elif-else`, `for`, `while`, `with`, etc. and 
-re-writes each line within those blocks to also steamroll errors *EXCEPT* for `try-except-finally`
-blocks which are treated as a single unit. In the case of `try-except-finally` blocks the error
-is only steamrolled if it escapes due to no except cases matching or an explicit re-raise of the
-exception within the `except-finally` logic.
+re-writes each line within those blocks to also steamroll errors *EXCEPT* for
+`try-except-else-finally` blocks. In the case of `try-except-else-finally` blocks only the lines of
+code appearing within the `else` and `finally` blocks are wrapped. Any error which is raised
+(or re-raised) within the `except` block is only steamrolled if it escapes due to no except cases
+matching or an explicit re-raise of the exception within the `except-else-finally` logic.
 
 The decorator does *NOT* recurse into any scope besides the original decorated function meaning
 that caling another function from your decorated function does not affect the internals of that
