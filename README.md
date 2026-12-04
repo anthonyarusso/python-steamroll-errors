@@ -58,7 +58,8 @@ def bad_function(x: int, y: float) -> complex:
 
     return x + (y * 1j)
 
-if __name__ = "__main__":
+
+if __name__ == "__main__":
     # FileNotFoundError propagates out of this function and crashes the program.
     bad_function(100, 2.77)
 ```
